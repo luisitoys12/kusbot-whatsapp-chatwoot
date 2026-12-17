@@ -1,0 +1,41 @@
+# Entorno virtual
+venv/
+env/
+.venv/
+
+# Archivos de entorno
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Git
+.git/
+.gitignore
+
+# Docker
+.dockerignore
+Dockerfile*
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
