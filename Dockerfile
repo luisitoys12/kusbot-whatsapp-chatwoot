@@ -1,4 +1,4 @@
-# Dockerfile para KusBot - Agente IA WhatsApp
+# Dockerfile para EducaBot - Agente IA WhatsApp
 # Basado en python:3.11-slim con ffmpeg para conversión de audio
 
 FROM python:3.11-slim

@@ -1,9 +1,9 @@
-# Entorno virtual
+﻿# Entorno virtual
 venv/
 env/
 .venv/
 
-# Archivos de entorno (¡NUNCA commitear .env!)
+# Archivos de entorno (Â¡NUNCA commitear .env!)
 .env
 .env.local
 .env.*.local
@@ -33,4 +33,3 @@ logs/
 Thumbs.db
 
 # Docker
-.dockerignore
