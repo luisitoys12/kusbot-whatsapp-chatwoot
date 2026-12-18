@@ -36,6 +36,9 @@ Dockerfile*
 *.log
 logs/
 
+# Datos locales (base SQLite del panel)
+data/
+
 # OS
 .DS_Store
 Thumbs.db

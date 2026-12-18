@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>KusBot · Panel de contenido</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #121b2e;
+      --panel-2: #16213a;
+      --line: #24314d;
+      --text: #e8eef8;
+      --muted: #93a3bd;
+      --accent: #25d366;
+      --accent-dark: #16a34a;
+      --blue: #60a5fa;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #c084fc;
+      --pink: #f472b6;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background:
+        radial-gradient(900px 480px at 10% -10%, rgba(37, 211, 102, .12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+    }
+    button, input, select, textarea { font: inherit; }
+    .hidden { display: none !important; }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(11, 18, 32, .82);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .logo {
+      width: 42px; height: 42px; border-radius: 12px;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+      color: #04220f; font-weight: 800; font-size: 21px;
+      flex: 0 0 auto;
+    }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: -.01em; }
+    .brand p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    main { max-width: 1120px; margin: 0 auto; padding: 22px 20px 64px; }
+
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .stat {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .stat .num { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+    .stat .lbl { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 18px;
+    }
+    .toolbar input[type="search"] { flex: 1 1 220px; min-width: 160px; }
+    .toolbar select { flex: 0 1 190px; }
+    .field, .toolbar input, .toolbar select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0c1424;
+      color: var(--text);
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 211, 102, .16); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: filter .15s ease, border-color .15s ease, background .15s ease;
+      white-space: nowrap;
+    }
+    .btn:hover { filter: brightness(1.1); }
+    .btn.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+      color: #04220f;
+      border-color: transparent;
+      font-weight: 700;
+    }
+    .btn.ghost { background: transparent; }
+    .btn.danger { color: #ffd5d5; border-color: #5b2330; background: #2a1119; }
+    .btn.small { padding: 7px 10px; font-size: 13px; border-radius: 8px; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
+    .item {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .item.inactive { opacity: .72; }
+    .item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: .01em;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .badge.cat-promocion { background: rgba(251, 191, 36, .13); color: var(--amber); border-color: rgba(251, 191, 36, .3); }
+    .badge.cat-marketing { background: rgba(192, 132, 252, .13); color: var(--purple); border-color: rgba(192, 132, 252, .3); }
+    .badge.cat-noticia { background: rgba(96, 165, 250, .13); color: var(--blue); border-color: rgba(96, 165, 250, .3); }
+    .badge.cat-programacion { background: rgba(244, 114, 182, .13); color: var(--pink); border-color: rgba(244, 114, 182, .3); }
+    .badge.cat-aviso { background: rgba(37, 211, 102, .12); color: var(--accent); border-color: rgba(37, 211, 102, .3); }
+    .badge.st-vigente { background: rgba(37, 211, 102, .12); color: var(--accent); border-color: rgba(37, 211, 102, .3); }
+    .badge.st-programado { background: rgba(96, 165, 250, .12); color: var(--blue); border-color: rgba(96, 165, 250, .3); }
+    .badge.st-vencido { background: rgba(248, 113, 113, .12); color: var(--red); border-color: rgba(248, 113, 113, .3); }
+    .badge.st-inactivo { background: rgba(147, 163, 189, .12); color: var(--muted); border-color: rgba(147, 163, 189, .3); }
+
+    .item h3 { margin: 0; font-size: 16.5px; line-height: 1.3; overflow-wrap: anywhere; }
+    .item .body {
+      margin: 0;
+      color: #c6d2e6;
+      font-size: 13.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 150px;
+      overflow: auto;
+    }
+    .item .meta { color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .item .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+
+    .empty {
+      text-align: center;
+      padding: 46px 18px;
+      border: 1px dashed var(--line);
+      border-radius: 16px;
+      color: var(--muted);
+      background: rgba(18, 27, 46, .5);
+    }
+    .empty strong { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
+
+    .modal {
+      position: fixed; inset: 0;
+      background: rgba(3, 7, 15, .72);
+      display: grid; place-items: center;
+      padding: 18px;
+      z-index: 50;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 560px;
+      max-height: 92vh;
+      overflow: auto;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+    }
+    .modal-card h2 { margin: 0 0 16px; font-size: 18px; }
+    .form-grid { display: grid; gap: 13px; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label.lbl { display: block; font-size: 13px; font-weight: 600; color: #cbd7ea; margin-bottom: 6px; }
+    textarea.field { min-height: 120px; resize: vertical; line-height: 1.5; }
+    .check { display: flex; align-items: center; gap: 9px; font-size: 14px; color: #cbd7ea; }
+    .check input { width: 17px; height: 17px; accent-color: var(--accent); }
+    .form-hint { color: var(--muted); font-size: 12px; margin: -4px 0 0; line-height: 1.45; }
+    .form-error {
+      background: #3a1620; border: 1px solid #7f1d2c; color: #ffc7cf;
+      border-radius: 10px; padding: 10px 12px; font-size: 13px;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 80;
+      max-width: min(360px, calc(100vw - 36px));
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #16213a;
+      color: var(--text);
+      font-size: 14px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, .45);
+    }
+    .toast.ok { border-color: rgba(37, 211, 102, .5); }
+    .toast.err { border-color: #7f1d2c; background: #2a1119; color: #ffd5d5; }
+
+    @media (max-width: 620px) {
+      .stats { grid-template-columns: 1fr; }
+      .form-row { grid-template-columns: 1fr; }
+      .topbar { padding: 14px; }
+      main { padding: 16px 14px 56px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">K</div>
+      <div>
+        <h1>KusBot · Panel de contenido</h1>
+        <p>Promociones, marketing y avisos vigentes para el bot de WhatsApp</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn ghost small" href="/" target="_blank" rel="noopener">Estado del bot</a>
+      <form method="post" action="/panel/logout" style="margin:0">
+        <button class="btn ghost small" type="submit">Cerrar sesión</button>
+      </form>
+    </div>
+  </header>
+
+  <main>
+    <section class="stats" aria-label="Resumen">
+      <div class="stat"><div class="num" id="statTotal">0</div><div class="lbl">Publicaciones cargadas</div></div>
+      <div class="stat"><div class="num" id="statVigentes">0</div><div class="lbl">Vigentes hoy (el bot las usa)</div></div>
+      <div class="stat"><div class="num" id="statPromos">0</div><div class="lbl">Promociones registradas</div></div>
+    </section>
+
+    <section class="toolbar" aria-label="Filtros">
+      <input id="search" type="search" placeholder="Buscar por título o contenido…" aria-label="Buscar">
+      <select id="filterCategory" aria-label="Filtrar por categoría">
+        <option value="">Todas las categorías</option>
+      </select>
+      <select id="filterStatus" aria-label="Filtrar por estado">
+        <option value="">Todos los estados</option>
+        <option value="vigente">Vigentes hoy</option>
+        <option value="programado">Programados</option>
+        <option value="vencido">Vencidos</option>
+        <option value="inactivo">Inactivos</option>
+      </select>
+      <button id="newBtn" class="btn primary" type="button">+ Nueva publicación</button>
+    </section>
+
+    <section id="list" class="grid" aria-live="polite"></section>
+    <div id="empty" class="empty hidden">
+      <strong>No hay publicaciones que mostrar</strong>
+      Crea la primera con “+ Nueva publicación” o ajusta los filtros.
+    </div>
+  </main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+    <div class="modal-card">
+      <h2 id="formTitle">Nueva publicación</h2>
+      <form id="itemForm" class="form-grid" novalidate>
+        <div id="formError" class="form-error hidden" role="alert"></div>
+
+        <div>
+          <label class="lbl" for="fCategory">Categoría</label>
+          <select id="fCategory" class="field" required></select>
+        </div>
+
+        <div>
+          <label class="lbl" for="fTitle">Título</label>
+          <input id="fTitle" class="field" type="text" required placeholder="Ej. 20% de descuento en promoción de aniversario">
+        </div>
+
+        <div>
+          <label class="lbl" for="fBody">Contenido / detalle</label>
+          <textarea id="fBody" class="field" required placeholder="Escribe los detalles que el bot puede decir al cliente: condiciones, fechas, cómo aplicar, etc."></textarea>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <label class="lbl" for="fFrom">Vigente desde (opcional)</label>
+            <input id="fFrom" class="field" type="date">
+          </div>
+          <div>
+            <label class="lbl" for="fUntil">Vigente hasta (opcional)</label>
+            <input id="fUntil" class="field" type="date">
+          </div>
+        </div>
+        <p class="form-hint">Si dejas las fechas vacías, la publicación no caduca. Las fechas son inclusivas y se comparan con la fecha de hoy.</p>
+
+        <label class="check" for="fActive">
+          <input id="fActive" type="checkbox" checked>
+          Activa (visible para el bot solo mientras esté vigente)
+        </label>
+
+        <div class="modal-actions">
+          <button id="cancelBtn" class="btn ghost" type="button">Cancelar</button>
+          <button id="saveBtn" class="btn primary" type="submit">Guardar publicación</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const state = {
+        items: [],
+        categories: [],
+        today: "",
+        editingId: null,
+        maxTitle: 200,
+        maxBody: 4000
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const modal = $("modal");
+      const form = $("itemForm");
+
+      function el(tag, attrs, children) {
+        const node = document.createElement(tag);
+        if (attrs) {
+          Object.keys(attrs).forEach((key) => {
+            const value = attrs[key];
+            if (value === null || value === undefined || value === false) return;
+            if (key === "class") node.className = value;
+            else if (key === "text") node.textContent = value;
+            else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2), value);
+            else node.setAttribute(key, value === true ? "" : String(value));
+          });
+        }
+        (children || []).forEach((child) => {
+          if (child === null || child === undefined) return;
+          node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+        });
+        return node;
+      }
+
+      let toastTimer = null;
+      function toast(message, isError) {
+        const box = $("toast");
+        box.textContent = message;
+        box.className = "toast " + (isError ? "err" : "ok");
+        box.classList.remove("hidden");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => box.classList.add("hidden"), 3500);
+      }
+
+      async function api(path, options) {
+        const opts = Object.assign({ credentials: "same-origin" }, options || {});
+        opts.headers = Object.assign({ "Accept": "application/json" }, opts.headers || {});
+        if (opts.method && opts.method !== "GET") {
+          opts.headers["X-Requested-With"] = "panel";
+        }
+        if (opts.body && typeof opts.body !== "string") {
+          opts.headers["Content-Type"] = "application/json";
+          opts.body = JSON.stringify(opts.body);
+        }
+        const res = await fetch(path, opts);
+        if (res.status === 401) {
+          window.location.href = "/panel/login";
+          throw new Error("Sesión expirada");
+        }
+        let data = null;
+        try { data = await res.json(); } catch (e) { data = null; }
+        if (!res.ok) {
+          let detail = (data && data.detail) || ("Error " + res.status);
+          if (Array.isArray(detail)) {
+            detail = detail.map((d) => (d && d.msg) ? d.msg : JSON.stringify(d)).join("; ");
+          }
+          throw new Error(detail);
+        }
+        return data;
+      }
+
+      function labelForCategory(key) {
+        const found = state.categories.find((c) => c.key === key);
+        return found ? found.label : key;
+      }
+
+      function statusOf(item) {
+        if (!item.active) return "inactivo";
+        if (item.valid_from && state.today < item.valid_from) return "programado";
+        if (item.valid_until && state.today > item.valid_until) return "vencido";
+        return "vigente";
+      }
+
+      const STATUS_LABELS = {
+        vigente: "Vigente hoy",
+        programado: "Programado",
+        vencido: "Vencido",
+        inactivo: "Inactivo"
+      };
+
+      function validityText(item) {
+        const from = item.valid_from || "sin fecha de inicio";
+        const until = item.valid_until || "sin caducidad";
+        return "Vigencia: " + from + " → " + until;
+      }
+
+      function buildBadge(className, text) {
+        return el("span", { class: "badge " + className }, [
+          el("span", { class: "dot", "aria-hidden": "true" }),
+          text
+        ]);
+      }
+
+      function buildCard(item) {
+        const status = statusOf(item);
+        const head = el("div", { class: "item-head" }, [
+          el("div", { class: "badges" }, [
+            buildBadge("cat-" + item.category, labelForCategory(item.category)),
+            buildBadge("st-" + status, STATUS_LABELS[status])
+          ])
+        ]);
+
+        const title = el("h3", { text: item.title });
+        const body = el("p", { class: "body", text: item.body });
+        const meta = el("div", { class: "meta", text: validityText(item) + " · ID " + item.id });
+
+        const actions = el("div", { class: "actions" }, [
+          el("button", {
+            class: "btn small", type: "button", text: "Editar",
+            onclick: () => openForm(item)
+          }),
+          el("button", {
+            class: "btn small", type: "button", text: item.active ? "Desactivar" : "Activar",
+            onclick: () => toggleActive(item)
+          }),
+          el("button", {
+            class: "btn small danger", type: "button", text: "Eliminar",
+            onclick: () => removeItem(item)
+          })
+        ]);
+
+        return el("article", { class: "item" + (item.active ? "" : " inactive") }, [head, title, body, meta, actions]);
+      }
+
+      function filteredItems() {
+        const q = $("search").value.trim().toLowerCase();
+        const cat = $("filterCategory").value;
+        const st = $("filterStatus").value;
+        return state.items.filter((item) => {
+          if (cat && item.category !== cat) return false;
+          if (st && statusOf(item) !== st) return false;
+          if (q) {
+            const haystack = (item.title + "\n" + item.body).toLowerCase();
+            if (haystack.indexOf(q) === -1) return false;
+          }
+          return true;
+        });
+      }
+
+      function render() {
+        const list = $("list");
+        list.replaceChildren();
+
+        const visible = filteredItems();
+        visible.forEach((item) => list.appendChild(buildCard(item)));
+
+        const emptyBox = $("empty");
+        if (visible.length === 0) {
+          emptyBox.classList.remove("hidden");
+          if (state.items.length > 0) {
+            emptyBox.querySelector("strong").textContent = "Sin resultados para esos filtros";
+          } else {
+            emptyBox.querySelector("strong").textContent = "No hay publicaciones que mostrar";
+          }
+        } else {
+          emptyBox.classList.add("hidden");
+        }
+
+        $("statTotal").textContent = String(state.items.length);
+        $("statVigentes").textContent = String(state.items.filter((i) => statusOf(i) === "vigente").length);
+        $("statPromos").textContent = String(state.items.filter((i) => i.category === "promocion").length);
+      }
+
+      async function loadItems() {
+        try {
+          const data = await api("/panel/api/items");
+          state.items = data.items || [];
+          render();
+        } catch (err) {
+          toast("No se pudieron cargar las publicaciones: " + err.message, true);
+        }
+      }
+
+      function showFormError(message) {
+        const box = $("formError");
+        if (!message) {
+          box.textContent = "";
+          box.classList.add("hidden");
+          return;
+        }
+        box.textContent = message;
+        box.classList.remove("hidden");
+      }
+
+      function openForm(item) {
+        state.editingId = item ? item.id : null;
+        $("formTitle").textContent = item ? "Editar publicación" : "Nueva publicación";
+        showFormError("");
+        form.reset();
+        $("fActive").checked = true;
+
+        // Poblar select de categorías
+        const sel = $("fCategory");
+        sel.replaceChildren();
+        state.categories.forEach((cat) => {
+          sel.appendChild(el("option", { value: cat.key, text: cat.label }));
+        });
+
+        if (item) {
+          sel.value = item.category;
+          $("fTitle").value = item.title;
+          $("fBody").value = item.body;
+          $("fFrom").value = item.valid_from || "";
+          $("fUntil").value = item.valid_until || "";
+          $("fActive").checked = !!item.active;
+        } else {
+          sel.value = "promocion";
+        }
+
+        modal.classList.remove("hidden");
+        $("fTitle").focus();
+      }
+
+      function closeForm() {
+        modal.classList.add("hidden");
+        state.editingId = null;
+      }
+
+      async function saveForm(event) {
+        event.preventDefault();
+        showFormError("");
+
+        const payload = {
+          category: $("fCategory").value,
+          title: $("fTitle").value.trim(),
+          body: $("fBody").value.trim(),
+          valid_from: $("fFrom").value || null,
+          valid_until: $("fUntil").value || null,
+          active: $("fActive").checked
+        };
+
+        if (!payload.title) return showFormError("El título es obligatorio.");
+        if (!payload.body) return showFormError("El contenido es obligatorio.");
+        if (payload.valid_from && payload.valid_until && payload.valid_from > payload.valid_until) {
+          return showFormError("La fecha “Vigente desde” no puede ser posterior a “Vigente hasta”.");
+        }
+
+        const saveBtn = $("saveBtn");
+        saveBtn.disabled = true;
+        try {
+          if (state.editingId) {
+            await api("/panel/api/items/" + state.editingId, { method: "PUT", body: payload });
+            toast("Publicación actualizada.");
+          } else {
+            await api("/panel/api/items", { method: "POST", body: payload });
+            toast("Publicación creada.");
+          }
+          closeForm();
+          await loadItems();
+        } catch (err) {
+          showFormError(err.message || "No se pudo guardar la publicación.");
+        } finally {
+          saveBtn.disabled = false;
+        }
+      }
+
+      async function toggleActive(item) {
+        const payload = {
+          category: item.category,
+          title: item.title,
+          body: item.body,
+          valid_from: item.valid_from || null,
+          valid_until: item.valid_until || null,
+          active: !item.active
+        };
+        try {
+          await api("/panel/api/items/" + item.id, { method: "PUT", body: payload });
+          toast(payload.active ? "Publicación activada." : "Publicación desactivada.");
+          await loadItems();
+        } catch (err) {
+          toast("No se pudo actualizar: " + err.message, true);
+        }
+      }
+
+      async function removeItem(item) {
+        const ok = window.confirm("¿Eliminar \"" + item.title + "\"? Esta acción no se puede deshacer.");
+        if (!ok) return;
+        try {
+          await api("/panel/api/items/" + item.id, { method: "DELETE" });
+          toast("Publicación eliminada.");
+          await loadItems();
+        } catch (err) {
+          toast("No se pudo eliminar: " + err.message, true);
+        }
+      }
+
+      function wireEvents() {
+        $("newBtn").addEventListener("click", () => openForm(null));
+        $("cancelBtn").addEventListener("click", closeForm);
+        form.addEventListener("submit", saveForm);
+        modal.addEventListener("mousedown", (event) => {
+          if (event.target === modal) closeForm();
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !modal.classList.contains("hidden")) closeForm();
+        });
+        ["search", "filterCategory", "filterStatus"].forEach((id) => {
+          $(id).addEventListener("input", render);
+          $(id).addEventListener("change", render);
+        });
+      }
+
+      async function init() {
+        wireEvents();
+        try {
+          const meta = await api("/panel/api/meta");
+          state.categories = meta.categories || [];
+          state.today = meta.today || "";
+          state.maxTitle = meta.max_title || 200;
+          state.maxBody = meta.max_body || 4000;
+          $("fTitle").maxLength = state.maxTitle;
+          $("fBody").maxLength = state.maxBody;
+
+          const filterCat = $("filterCategory");
+          state.categories.forEach((cat) => {
+            filterCat.appendChild(el("option", { value: cat.key, text: cat.label }));
+          });
+        } catch (err) {
+          toast("No se pudo inicializar el panel: " + err.message, true);
+          return;
+        }
+        await loadItems();
+      }
+
+      document.addEventListener("DOMContentLoaded", init);
+    })();
+  </script>
+</body>
+</html>

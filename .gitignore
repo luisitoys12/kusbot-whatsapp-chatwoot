@@ -32,4 +32,7 @@ logs/
 .DS_Store
 Thumbs.db
 
+# Datos locales (base SQLite del panel)
+data/
+
 # Docker
