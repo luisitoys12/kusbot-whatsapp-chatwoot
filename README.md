@@ -5,8 +5,9 @@ Bot de atención para **Estación Kus Medios** construido con FastAPI. Recibe lo
 Incluye además:
 
 - **Panel de administración** (`/panel`) para cargar promociones, campañas de marketing, noticias, programación y avisos. Lo que esté **activo y vigente hoy** se inyecta automáticamente en el prompt de cada mensaje que llega por el webhook de Chatwoot.
+- **Peticiones de canciones y dedicatorias** (`/peticiones/<token>`): cuando un oyente pide una canción por WhatsApp, el bot la guarda en SQLite y la muestra al locutor en una página con estados (pendiente, tocada, cancelada).
 - **Webhook de llamadas de WhatsApp Cloud API** (`/webhook/whatsapp`) para recibir eventos de llamada (`connect` / `terminate`). Por defecto las llamadas entrantes se rechazan automáticamente y se invita al usuario a escribir por chat.
-- **Dockerfile listo para Easypanel** (puerto 8000, volumen persistente `/data`, usuario sin privilegios y healthcheck).
+- **Dockerfile listo para Easypanel** (puertos 8000 y 80, volumen persistente `/data`, usuario sin privilegios y healthcheck).
 
 ---
 
@@ -20,7 +21,12 @@ Incluye además:
    - Resumen del calendario semanal (`plan-marketing-semana.md`).
    - Bloque `PROMOCIONES Y CONTENIDO VIGENTE` con las publicaciones del panel activas y dentro de su vigencia, con la fecha de hoy.
    - Reglas para no inventar promociones, precios, códigos ni fechas que no estén en esa lista.
+   - Reglas para detectar peticiones de canciones/dedicatorias y marcarlas con `[[PETICION]]{json}[[/PETICION]]`.
 5. Llama a Azure AI Foundry y responde en la conversación de Chatwoot (`message_type: "outgoing"`).
+6. Si la respuesta trae el marcador oculto `[[PETICION]]{json}[[/PETICION]]`:
+   - Se valida la canción y se guarda en `peticiones.db` (deduplicada por `chatwoot_message_id`).
+   - Se elimina el marcador (aunque el JSON sea inválido) para que nunca llegue al cliente.
+   - Si el modelo respondió solo con el marcador, se envía una confirmación breve al oyente.
 
 ---
 
@@ -31,7 +37,10 @@ Incluye además:
 | `main.py` | App FastAPI: webhook de Chatwoot (`/webhook`), llamadas de WhatsApp (`/webhook/whatsapp`), prompt dinámico, integración con Azure AI Foundry y Chatwoot. |
 | `content_store.py` | Almacén SQLite (librería estándar) para el contenido del panel: validación, CRUD y consulta de elementos vigentes. |
 | `panel.py` | Router `/panel`: login con cookie firmada, vistas HTML y API JSON de publicaciones. |
+| `peticiones.py` | Módulo de peticiones: SQLite, validación, deduplicación, extracción del marcador del LLM y rutas `/peticiones/<token>`. |
+| `run.py` | Arranque para Easypanel: escucha en `PORT` (8000) y en `EXTRA_PORT` (80) si el sistema lo permite. |
 | `templates/panel.html` | Interfaz del panel (HTML/CSS/JS sin dependencias externas). |
+| `templates/peticiones.html` | Página del locutor para ver y actualizar peticiones (HTML/CSS/JS sin dependencias externas). |
 | `templates/login.html` | Formulario de acceso al panel. |
 | `plan-marketing-semana.md` | Calendario semanal de contenido que se incluye como contexto interno del prompt. |
 | `.env.example` | Plantilla documentada de variables de entorno (`.env` real no se versiona). |
@@ -103,11 +112,19 @@ Configura el webhook de Chatwoot apuntando a `https://<tu-dominio>/webhook` y su
 | `PANEL_COOKIE_SECURE` | `false` | Ponlo en `true` cuando publiques el panel detrás de HTTPS (recomendado en Easypanel). |
 | `DB_PATH` | `data/kusbot.db` (local) | Ruta del archivo SQLite. **En la imagen Docker el valor por defecto es `/data/kusbot.db`** (volumen persistente). |
 
+### Peticiones de canciones y dedicatorias
+
+| Variable | Por defecto | Descripción |
+| --- | --- | --- |
+| `PETICIONES_TOKEN` | (vacío) | Token secreto del enlace de locutores (`/peticiones/<token>`). Si está vacío, la página queda deshabilitada (HTTP 503). |
+| `PETICIONES_DB_PATH` | (opcional) | Ruta del archivo SQLite de peticiones. Si se omite, se usa la misma carpeta que `DB_PATH`: `/data/kusbot.db` → `/data/peticiones.db` (compatible con la app anterior). |
+
 ### Servidor
 
 | Variable | Por defecto | Descripción |
 | --- | --- | --- |
-| `PORT` | `8000` | Puerto en el que escucha `uvicorn` dentro del contenedor. |
+| `PORT` | `8000` | Puerto principal en el que escucha `uvicorn` dentro del contenedor. |
+| `EXTRA_PORT` | `80` | Puerto extra que `run.py` intenta abrir además de `PORT` (útil si el dominio de Easypanel quedó apuntando al 80). Si no se puede abrir, el servicio sigue en `PORT`. Vacío lo desactiva. |
 
 ---
 
@@ -178,13 +195,26 @@ curl -X DELETE "https://<tu-dominio>/panel/api/items/1" -H "X-Admin-Token: <ADMI
 
 | Método | Ruta | Uso |
 | --- | --- | --- |
-| `GET` | `/` | Healthcheck en JSON (incluye estado de WhatsApp y del panel). |
+| `GET` | `/` | Healthcheck en JSON (incluye estado de WhatsApp, panel y peticiones). |
 | `POST` | `/webhook` | Webhook de Chatwoot (mensajes entrantes). |
 | `GET` | `/webhook/whatsapp` | Verificación del webhook de Meta (`hub.mode=subscribe`, `hub.verify_token`, `hub.challenge`). |
 | `POST` | `/webhook/whatsapp` | Eventos de WhatsApp Cloud API; procesa el campo `calls` (`connect`, `terminate`). |
 | `GET` | `/panel` | Panel de administración (requiere sesión). |
 | `GET/POST` | `/panel/login`, `/panel/logout` | Inicio y cierre de sesión. |
 | `*` | `/panel/api/...` | API JSON del panel. |
+| `GET` | `/peticiones/<token>` | Página de peticiones para locutores. Filtro opcional `?estado=pendiente\|tocada\|cancelada\|todas` (por defecto `pendiente`). |
+| `POST` | `/peticiones/<token>/estado` | Cambia el estado de una petición. Acepta formulario HTML (`id`, `estado`, `filtro`) o JSON (`{"id": 1, "estado": "tocada"}`). |
+
+---
+
+## Peticiones de canciones y dedicatorias
+
+- El bot detecta una petición real de canción/dedicatoria en la conversación y responde al oyente de forma normal; internamente guarda la petición con canción, artista, dedicatoria, solicitante, teléfono (si Chatwoot lo envía), conversación y mensaje de origen.
+- Los locutores abren `https://<tu-dominio>/peticiones/<PETICIONES_TOKEN>?estado=todas` para ver todas las peticiones. También hay pestañas para pendientes, tocadas y canceladas.
+- La página se actualiza sola cada 30 segundos. Los botones **Marcar tocada**, **Cancelar** y **Reabrir como pendiente** envían el formulario y recargan la vista conservando el filtro.
+- Si el enlace antiguo usaba un token fijo, basta con poner ese mismo valor en `PETICIONES_TOKEN` para que el enlace siga funcionando sin cambiar nada en el navegador de los locutores.
+- La base de peticiones vive en `/data/peticiones.db` en producción (misma carpeta que `/data/kusbot.db`). Una base existente de la versión anterior se conserva: `init_db()` solo agrega las columnas que falten.
+- Los endpoints de estado aceptan JSON o formulario; los errores de estado inválido devuelven 422 y una petición inexistente devuelve 404.
 
 ---
 
@@ -228,7 +258,8 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 
 - Healthcheck: `http://localhost:8000/`
 - Panel: `http://localhost:8000/panel`
-- La base SQLite local se crea en `data/kusbot.db` (ignorada por git).
+- Peticiones: `http://localhost:8000/peticiones/<PETICIONES_TOKEN>`
+- Las bases SQLite locales se crean en `data/kusbot.db` y `data/peticiones.db` (ignoradas por git).
 
 ---
 
@@ -238,11 +269,11 @@ El proyecto ya está adaptado para Easypanel con el `Dockerfile` incluido.
 
 ### 1. Sube el código a GitHub
 
-Easypanel construye desde un repositorio. Asegúrate de incluir los archivos nuevos del panel (hoy no están versionados):
+Easypanel construye desde un repositorio. Asegúrate de incluir todos los archivos de la aplicación:
 
 ```bash
-git add main.py content_store.py panel.py templates plan-marketing-semana.md Dockerfile .dockerignore .gitignore .env.example
-git commit -m "Panel de administración, llamadas WhatsApp y Dockerfile EasyPanel"
+git add main.py content_store.py panel.py peticiones.py run.py templates plan-marketing-semana.md Dockerfile .dockerignore .gitignore .env.example README.md
+git commit -m "Integrar peticiones de canciones y radio en el bot"
 git push origin main
 ```
 
@@ -253,9 +284,10 @@ git push origin main
 1. En tu proyecto de Easypanel, pulsa **Create Service → App**.
 2. **Source**: GitHub, repositorio `kusbot-whatsapp-chatwoot`, rama `main`.
 3. **Build**: tipo **Dockerfile**, ruta `Dockerfile`.
-4. **Ports / Domains**: añade tu dominio (por ejemplo `bot.tudominio.com`), apunta al puerto **`8000`** y activa **HTTPS** (Let's Encrypt).
+4. **Ports / Domains**: añade tu dominio (por ejemplo `bot.tudominio.com`) apuntando al puerto **`8000`** y activa **HTTPS** (Let's Encrypt).
+   - La imagen también intenta escuchar en el puerto `80` (ver `run.py` y `EXTRA_PORT`) para tolerar dominios que quedaron apuntando al 80 de una versión anterior. Aun así, lo recomendado es dejar el dominio en `8000` y no tener dos servicios con el mismo dominio.
 5. **Volumes**: añade un volumen persistente con **Mount Path: `/data`**.
-   - La imagen ya define `DB_PATH=/data/kusbot.db`, así que la base SQLite (promociones, avisos, etc.) queda en ese volumen y sobrevive a redeploys.
+   - La imagen ya define `DB_PATH=/data/kusbot.db`, así que la base SQLite del panel (y `/data/peticiones.db` de las peticiones) queda en ese volumen y sobrevive a redeploys.
    - Si decides definir `DB_PATH` en las variables de entorno de Easypanel, usa `/data/kusbot.db` (no `data/kusbot.db`, que apuntaría al sistema de archivos efímero del contenedor).
 6. **Environment**: agrega las variables de tu `.env` como variables de entorno de la app. Mínimo recomendado:
 
@@ -294,29 +326,43 @@ ADMIN_SESSION_SECRET=un_valor_aleatorio_largo
 PANEL_SESSION_HOURS=12
 PANEL_COOKIE_SECURE=true
 
+# Peticiones de canciones y dedicatorias (enlace de locutores)
+PETICIONES_TOKEN=tu_token_secreto_para_peticiones
+
 # Opcionales: COMPANY_DESCRIPTION, COMPANY_POSITIONING, BOT_AUDIENCE,
-# BRAND_PERSONALITY, MARKETING_GOAL, MARKETING_PLAN_PATH
+# BRAND_PERSONALITY, MARKETING_GOAL, MARKETING_PLAN_PATH, PETICIONES_DB_PATH
 # No definas DB_PATH salvo que quieras sobrescribirlo (en el contenedor: /data/kusbot.db)
 ```
+
+> En tu `.env` local usa `DB_PATH=data/kusbot.db` y `PANEL_COOKIE_SECURE=false` (HTTP local). En Easypanel usa `DB_PATH=/data/kusbot.db` y `PANEL_COOKIE_SECURE=true` (HTTPS).
 
 7. Pulsa **Deploy** y espera a que el contenedor quede **running** (el healthcheck consulta `GET /`).
 
 ### 3. Verifica y conecta los webhooks
 
-- `https://<tu-dominio>/` debe devolver JSON con `"status": "ok"`, `"panel": {"url": "/panel", "enabled": true}` y el estado de `whatsapp_calls`.
+- `https://<tu-dominio>/` debe devolver JSON con `"status": "ok"`, `"panel": {"url": "/panel", "enabled": true}`, `"peticiones": {"enabled": true}` y el estado de `whatsapp_calls`.
 - `https://<tu-dominio>/panel` debe mostrar el login del panel.
+- `https://<tu-dominio>/peticiones/<PETICIONES_TOKEN>` debe mostrar la página de peticiones (con `?estado=todas` se ven todas). Si devuelve 503, falta `PETICIONES_TOKEN` en Environment.
 - **Chatwoot**: configura el webhook en `https://<tu-dominio>/webhook` (evento *Mensaje creado*).
 - **Meta (WhatsApp Cloud API)**: configura el callback en `https://<tu-dominio>/webhook/whatsapp` con tu `WHATSAPP_VERIFY_TOKEN` y suscribe el campo **`calls`**.
+
+### Si el dominio da error 502 o el redeploy no responde
+
+1. Revisa los logs del servicio: debe aparecer `KusBot escuchando en 0.0.0.0:8000` (y también `:80` si el contenedor pudo abrir el puerto extra).
+2. En **Ports / Domains**, edita el dominio y verifica que el puerto interno sea **`8000`** (o `80` si usas el puerto extra). Si el dominio sigue apuntando al puerto viejo y no coincide con ningún puerto del contenedor, Easypanel devuelve 502.
+3. Asegúrate de que exista **un solo servicio** con ese dominio y que no quede una app vieja escuchando en el puerto 80 ni dos servicios respondiendo el mismo webhook. Elimina o desactiva el servicio/ruta obsoleto antes de redeployar.
+4. Confirma que las variables de entorno estén guardadas en **Environment** del servicio actual (no solo en tu `.env` local) y que el volumen esté montado en `/data`.
+5. Vuelve a pulsar **Deploy** después de guardar cambios.
 
 ### Notas operativas de Easypanel
 
 - **Una sola réplica**: SQLite y la deduplicación de eventos están pensadas para una instancia. No escales horizontalmente ni actives réplicas múltiples.
 - **Zona horaria**: la imagen fija `TZ=America/Mexico_City` para que la vigencia de promociones use la fecha local de Irapuato. Puedes sobrescribirla en Easypanel si lo necesitas.
-- **Puerto**: la imagen expone `8000` y respeta la variable `PORT` si la cambias; el dominio de Easypanel debe apuntar al mismo puerto del contenedor.
-- **Proxy**: `uvicorn` arranca con `--proxy-headers` para respetar los encabezados del proxy de Easypanel.
-- **Actualizaciones**: haz commit y push a `main`; en Easypanel pulsa **Deploy** de nuevo. El volumen `/data` conserva la base de datos.
+- **Puerto**: la imagen expone `8000` y `80`; `run.py` escucha en `PORT` (por defecto `8000`) e intenta abrir `EXTRA_PORT` (por defecto `80`). El dominio de Easypanel debe apuntar idealmente al `8000`, pero si quedó en `80` también responderá siempre que el contenedor pueda abrir ese puerto (la imagen otorga la capacidad `cap_net_bind_service` a Python para ello).
+- **Proxy**: `run.py` arranca `uvicorn` con `--proxy-headers` y `FORWARDED_ALLOW_IPS=*` para respetar los encabezados del proxy de Easypanel (Traefik).
+- **Actualizaciones**: haz commit y push a `main`; en Easypanel pulsa **Deploy** de nuevo. El volumen `/data` conserva las bases de datos.
 - **Actualizar el calendario semanal**: edita `plan-marketing-semana.md` en el repo, haz push y redeploy.
-- **Respaldos**: copia el archivo `/data/kusbot.db` desde el volumen para respaldar promociones y avisos.
+- **Respaldos**: copia los archivos `/data/kusbot.db` (panel) y `/data/peticiones.db` (peticiones) desde el volumen para respaldar la información.
 - **Archivos ignorados**: `.env`, `data/` y cachés no entran en la imagen (`.dockerignore`) ni en git (`.gitignore`).
 
 ---

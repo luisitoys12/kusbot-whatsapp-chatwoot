@@ -11,6 +11,11 @@ Por defecto las llamadas entrantes se rechazan automáticamente y se invita al
 usuario a escribir por chat (configurable con WHATSAPP_CALL_AUTO_REJECT y
 WHATSAPP_CALL_REPLY_TEXT).
 
+Peticiones de canciones y dedicatorias para la radio:
+    - El LLM marca una petición con [[PETICION]]{json}[[/PETICION]]; el marcador
+      se guarda en SQLite y se elimina antes de responder al cliente.
+    - Los locutores ven y actualizan las peticiones en /peticiones/<token>.
+
 Para correr en local:
     uvicorn main:app --host 0.0.0.0 --port 8000
 """
@@ -38,6 +43,10 @@ load_dotenv()
 # Almacén de contenido del panel (promociones, marketing, avisos) y rutas /panel
 import content_store
 from panel import router as panel_router
+
+# Peticiones de canciones/dedicatorias (SQLite + página del locutor)
+import peticiones
+from peticiones import router as peticiones_router
 
 # Configuración
 CHATWOOT_URL = os.getenv("CHATWOOT_URL", "").rstrip("/")
@@ -89,8 +98,15 @@ async def lifespan(app: FastAPI):
         logger.info("Base de datos del panel de contenido lista")
     except Exception as e:
         logger.error(f"No se pudo inicializar la base de datos del panel: {e}")
+    try:
+        peticiones.init_db()
+        logger.info(f"Peticiones: base lista en {peticiones._db_path()}")
+    except Exception as e:
+        logger.error(f"No se pudo inicializar la base de datos de peticiones: {e}")
     if not os.getenv("ADMIN_PASSWORD", ""):
         logger.warning("ADMIN_PASSWORD vacío: el panel /panel está deshabilitado")
+    if not peticiones.token_configurado():
+        logger.warning("PETICIONES_TOKEN vacío: la página /peticiones está deshabilitada")
     if not WHATSAPP_APP_SECRET:
         logger.warning("WHATSAPP_APP_SECRET vacío: el webhook de WhatsApp no validará la firma X-Hub-Signature-256")
     if not (WHATSAPP_VERIFY_TOKEN and WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID):
@@ -102,6 +118,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="KusBot - Agente IA WhatsApp", lifespan=lifespan)
 app.include_router(panel_router)
+app.include_router(peticiones_router)
 
 
 # ======== PROMPT DEL SISTEMA ========
@@ -232,6 +249,14 @@ REGLAS DE ORO:
 5. Si no sabes algo, ofrece pasar con un asesor humano.
 6. Sé conciso. Responde en 2-3 frases máximo (salvo que pidan detalle).
 7. Cuando sea natural, invita al usuario a escuchar la radio en línea y a seguir las redes oficiales.
+
+PETICIONES DE CANCIONES Y DEDICATORIAS PARA LA RADIO:
+- Cuando el usuario pida claramente una canción para ponerla en la radio o una dedicatoria musical, responde con tu confirmación breve normal y agrega al FINAL de tu respuesta, en una línea aparte, este marcador oculto para el sistema:
+[[PETICION]]{{"cancion":"Nombre de la canción","artista":"Nombre del artista","dedicatoria":"Para quién o mensaje de dedicatoria","solicitante":"Nombre de quien pide"}}[[/PETICION]]
+- El marcador solo se usa cuando hay una petición real de canción/dedicatoria. Si solo preguntan por música, artistas, programación o piden información general, NO uses el marcador.
+- Si desconoces un dato (artista, dedicatoria o nombre de quien pide), usa "" sin inventarlo; la canción sí es obligatoria.
+- El marcador es invisible para el usuario: nunca lo menciones, nunca lo expliques y nunca escribas JSON ni corchetes en tu texto visible.
+- No repitas el marcador si el historial ya lo contenía; inclúyelo solo en la respuesta a la petición nueva.
 """
 
 
@@ -440,6 +465,46 @@ async def call_azure_foundry(messages: List[Dict]) -> Optional[str]:
 
 
 # ======== PROCESAMIENTO DEL WEBHOOK ========
+def _extract_contact_details(
+    payload: Dict[str, Any],
+    conversation: Dict[str, Any],
+    message: Dict[str, Any],
+) -> tuple[str, str]:
+    """Obtiene nombre y teléfono del contacto desde las distintas formas del webhook de Chatwoot."""
+    meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+    conv_meta = conversation.get("meta") if isinstance(conversation.get("meta"), dict) else {}
+    candidates = [
+        payload.get("sender"),
+        payload.get("contact"),
+        conversation.get("contact"),
+        conversation.get("sender"),
+        message.get("sender"),
+        meta.get("sender"),
+        meta.get("contact"),
+        conv_meta.get("sender"),
+    ]
+    name = ""
+    phone = ""
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        if not name:
+            raw_name = candidate.get("name") or candidate.get("full_name") or ""
+            name = str(raw_name).strip()
+        if not phone:
+            for key in ("phone_number", "phone", "whatsapp_number", "identifier"):
+                raw_phone = candidate.get(key)
+                if raw_phone:
+                    cleaned = str(raw_phone).strip()
+                    # El identifier de Chatwoot a veces es un número de teléfono; evita correos/IDs raros.
+                    if key != "identifier" or (cleaned.startswith("+") and any(ch.isdigit() for ch in cleaned)):
+                        phone = cleaned
+                        break
+        if name and phone:
+            break
+    return name, phone
+
+
 async def process_webhook(payload: Dict) -> bool:
     """Procesa el webhook de Chatwoot. Devuelve True si se procesó, False si se ignoró."""
     event = payload.get("event")
@@ -565,6 +630,28 @@ async def process_webhook(payload: Dict) -> bool:
         logger.error("Azure Foundry no devolvió respuesta válida")
         # Mensaje de fallback
         response_text = "Lo siento, tuve un problema técnico. Un asesor humano te atenderá en breve."
+    else:
+        # Separar la petición oculta del marcador; el marcador nunca se envía al cliente.
+        response_text, peticion_data = peticiones.extract_peticion(response_text)
+        if peticion_data:
+            contacto_nombre, telefono = _extract_contact_details(payload, conversation, message)
+            try:
+                _, creada = peticiones.registrar_peticion(
+                    peticion_data,
+                    contacto_nombre=contacto_nombre,
+                    telefono=telefono,
+                    conversacion_id=conversation_id,
+                    chatwoot_message_id=message_id,
+                )
+                if not creada:
+                    logger.info(f"Petición del mensaje {message_id} ya estaba registrada (reintento)")
+            except Exception as e:
+                # Un error guardando la petición no debe impedir responder al cliente.
+                logger.error(f"No se pudo registrar la petición del mensaje {message_id}: {e}")
+            if not response_text:
+                response_text = "¡Listo! Ya registramos tu petición para la radio. 🎵"
+        if not response_text:
+            response_text = "Lo siento, tuve un problema técnico. Un asesor humano te atenderá en breve."
 
     # 5. Enviar respuesta a Chatwoot
     await send_message_to_chatwoot(conversation_id, response_text)
@@ -750,6 +837,9 @@ async def health_check():
         "panel": {
             "url": "/panel",
             "enabled": bool(os.getenv("ADMIN_PASSWORD", "")),
+        },
+        "peticiones": {
+            "enabled": peticiones.token_configurado(),
         },
     }
 
