@@ -505,21 +505,65 @@ def _extract_contact_details(
     return name, phone
 
 
+def _normalize_chatwoot_message(
+    payload: Dict[str, Any],
+) -> tuple[Dict[str, Any], Dict[str, Any], str]:
+    """Normaliza el payload de 'message_created' de Chatwoot.
+
+    Chatwoot 4.x envía los campos del mensaje en la raíz del webhook:
+        {"event": "message_created", "id": 1, "content": "...", "message_type": "incoming", ...}
+    Algunos ejemplos/versiones antiguas los anidan en {"message": {...}}.
+    Devuelve (message, conversation, message_type_normalizado).
+    """
+    nested = payload.get("message")
+    message: Dict[str, Any] = nested if isinstance(nested, dict) else payload
+
+    conversation = payload.get("conversation")
+    if not isinstance(conversation, dict):
+        conv_from_msg = message.get("conversation")
+        conversation = conv_from_msg if isinstance(conv_from_msg, dict) else {}
+
+    raw_type = message.get("message_type")
+    if raw_type is None:
+        raw_type = payload.get("message_type")
+
+    message_type = ""
+    if isinstance(raw_type, str):
+        normalized = raw_type.strip().lower()
+        if normalized in ("incoming", "0"):
+            message_type = "incoming"
+        elif normalized in ("outgoing", "1"):
+            message_type = "outgoing"
+        elif normalized in ("activity", "2"):
+            message_type = "activity"
+        elif normalized in ("template", "3"):
+            message_type = "template"
+        else:
+            message_type = normalized
+    elif isinstance(raw_type, int) and not isinstance(raw_type, bool):
+        message_type = {0: "incoming", 1: "outgoing", 2: "activity", 3: "template"}.get(raw_type, str(raw_type))
+
+    return message, conversation, message_type
+
+
 async def process_webhook(payload: Dict) -> bool:
     """Procesa el webhook de Chatwoot. Devuelve True si se procesó, False si se ignoró."""
     event = payload.get("event")
     if event != "message_created":
         return False
 
-    message = payload.get("message", {})
-    message_type = message.get("message_type")
+    message, conversation, message_type = _normalize_chatwoot_message(payload)
 
-    # SOLO procesar mensajes entrantes (incoming = 0)
-    if message_type != 0:
-        logger.info(f"Ignorando mensaje tipo {message_type} (no es incoming)")
+    # SOLO procesar mensajes entrantes (incoming = 0 / "incoming")
+    if message_type != "incoming":
+        logger.info(f"Ignorando mensaje tipo {message_type or 'desconocido'} (no es incoming)")
         return False
 
-    conversation = payload.get("conversation", {})
+    # Ignorar notas privadas (no son mensajes del cliente)
+    if message.get("private") is True:
+        logger.info("Ignorando nota privada de Chatwoot")
+        return False
+
     conversation_id = str(conversation.get("id", ""))
     message_id = str(message.get("id", ""))
 
@@ -530,7 +574,7 @@ async def process_webhook(payload: Dict) -> bool:
     logger.info(f"Mensaje entrante - Conversación: {conversation_id}, Mensaje: {message_id}")
 
     # 1. Verificar pausa manual (etiqueta bot_off)
-    labels = payload.get("conversation", {}).get("labels", [])
+    labels = conversation.get("labels", [])
     if not labels:
         labels = await get_conversation_labels(conversation_id)
 
